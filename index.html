@@ -1,38 +1,53 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NFL Line Board</title>
+<title>Line Board</title>
 <style>
-:root{color-scheme:light dark}
-body{font:15px system-ui,sans-serif;margin:0 auto;padding:12px;max-width:640px}
-.card{border:1px solid #8886;border-radius:10px;padding:10px;margin:10px 0}
-table{width:100%;border-collapse:collapse;font-size:13px}
-td,th{padding:3px;text-align:right;border-bottom:1px solid #8883}
+:root{color-scheme:light dark;--bg:#f2f4f7;--card:#fff;--ink:#101828;--mute:#667085;--line:#e4e7ec;--accent:#1d4ed8;--good:#d1fadf;--warn:#fef0c7;--warnink:#93370d}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#151d2e;--ink:#eef2f8;--mute:#98a2b3;--line:#283347;--accent:#6ea8ff;--good:#14532d;--warn:#422c0b;--warnink:#fdd68a}}
+*{box-sizing:border-box}
+body{font:15px/1.45 system-ui,sans-serif;margin:0 auto;padding:0 14px 40px;max-width:680px;background:var(--bg);color:var(--ink)}
+h1{font-size:22px;margin:16px 0 8px}
+nav{position:sticky;top:0;background:var(--bg);display:flex;gap:6px;padding:8px 0;z-index:1}
+nav button{flex:1;border:0;border-radius:999px;background:var(--card);color:var(--mute);font-weight:600}
+nav button[aria-selected=true]{background:var(--accent);color:var(--bg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.title{font-size:16px;font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.stats div{border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.stats b{display:block;font-size:18px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
+td,th{padding:5px 3px;text-align:right;border-bottom:1px solid var(--line)}
 td:first-child,th:first-child{text-align:left}
-.best{background:#2a84;font-weight:700}.flag{color:#d60;font-weight:700}
-small{opacity:.7}.scroll{overflow-x:auto}
-input,select,button{font:inherit;padding:6px;margin:2px 0;max-width:100%}
-svg{width:100%;height:40px}
+.best{background:var(--good);font-weight:700}
+.flag{background:var(--warn);color:var(--warnink);border-radius:8px;padding:6px 10px;margin:6px 0;font-weight:600}
+small,.stats span{color:var(--mute);font-size:12px}.scroll{overflow-x:auto}
+input,select,button{font:inherit;padding:9px 12px;margin:3px 0;max-width:100%;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
+summary{cursor:pointer;color:var(--accent);font-weight:600;margin-top:6px}
+svg{width:100%;height:40px;color:var(--accent)}
 </style></head><body>
-<h2>NFL Line Board</h2><div id="status">Loading…</div><div id="games"></div>
-<h3>Player props: last 5 games</h3><div id="props"><small>No prop data yet.</small></div>
-<h3>Bet log (spreads)</h3><small>Saved only in this browser. Export to back it up.</small>
+<h1>Line Board</h1>
+<nav role="tablist"><button data-tab="nfl">NFL</button><button data-tab="nba">NBA</button><button data-tab="props">Props</button><button data-tab="bets">Bets</button></nav>
+<section id="tab-nfl"><div id="status-nfl">Loading…</div><div id="games-nfl"></div></section>
+<section id="tab-nba" hidden><div id="status-nba">Loading…</div><div id="games-nba"></div></section>
+<section id="tab-props" hidden><h3>NFL player props: last 5 games</h3><div id="props"><small>No prop data yet. Props pull on Saturdays.</small></div></section>
+<section id="tab-bets" hidden><h3>Log a spread bet</h3><small>Saved only in this browser. Export to back it up.</small>
 <form id="form">
 <select id="g" required></select><br>
-<select id="side"><option value="home">Home</option><option value="away">Away</option></select>
+<select id="side"></select>
 <input id="line" type="number" step="0.5" placeholder="Your line, e.g. -3" required>
 <input id="price" type="number" placeholder="Price" value="-110" required>
 <input id="stake" type="number" step="any" placeholder="Stake" required>
 <button>Log bet</button></form>
-<div id="bets"></div><button id="export">Export bets</button>
+<div id="bets"></div><button id="export">Export bets</button></section>
 <script>
-const GAP=2.5, MOVE=1.5;
+const CFG={nfl:{file:'data.json',gap:2.5,move:1.5,model:'FPI'},nba:{file:'nba.json',gap:3,move:2,model:'BPI'}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sign=n=>n==null?'–':(n>0?'+':'')+Math.round(n*10)/10;
 const pct=p=>p==null?'–':(p*100).toFixed(1)+'%';
 const day=s=>new Date(s).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-let data, bets=[];
+const data={}; let bets=[];
 try{bets=JSON.parse(localStorage.getItem('bets'))||[]}catch(e){}
 const save=()=>{try{localStorage.setItem('bets',JSON.stringify(bets))}catch(e){alert('Could not save')}};
 
@@ -59,8 +74,9 @@ function chart(snaps){
   const pts=v.map((y,i)=>`${i/(v.length-1)*300},${38-(y-lo)/(hi-lo)*36}`).join(' ');
   return `<svg viewBox="0 0 300 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${pts}"/></svg>`;
 }
-function card(g){
-  const snaps=(data.history[g.id]||{snaps:[]}).snaps;
+function card(g,sport){
+  const cfg=CFG[sport];
+  const snaps=(data[sport].history[g.id]||{snaps:[]}).snaps;
   const open=snaps.find(s=>s.spread!=null), now=g.now;
   const move=open&&now.spread!=null?now.spread-open.spread:null;
   const margin=g.fpi?g.fpi.margin:null;
@@ -68,18 +84,19 @@ function card(g){
   const tabs=[['Spread','spread',['away','home']],['Moneyline','ml',['away','home']],['Total','total',['over','under']]]
     .map(([title,m,sides])=>`<table><tr><th>${title}</th>${sides.map(s=>`<th>${esc(s==='home'?g.home.split(' ').pop():s==='away'?g.away.split(' ').pop():s)}</th>`).join('')}</tr>${
       g.books.map(b=>`<tr><td>${esc(b.book)}</td>${sides.map(s=>cell(b,g.books,m,s)).join('')}</tr>`).join('')}</table>`).join('<br>');
-  return `<div class="card"><b>${esc(g.away)} at ${esc(g.home)}</b><br><small>${day(g.start)}</small>
-  <div>Home spread: <b>${sign(now.spread)}</b> (first saved ${sign(open&&open.spread)}) · Total ${now.total??'–'}</div>
-  <div>FPI home margin: <b>${sign(margin)}</b> · market ${sign(now.spread==null?null:-now.spread)}</div>
-  <div>Home win: market no-vig ${pct(now.prob)} · FPI ${pct(g.fpi&&g.fpi.prob)}</div>
-  ${gap!=null&&Math.abs(gap)>=GAP?`<div class="flag">FPI likes ${esc(gap>0?g.home:g.away)} by ${Math.abs(gap).toFixed(1)} pts vs market. Check injuries.</div>`:''}
-  ${move!=null&&Math.abs(move)>=MOVE?`<div class="flag">Line moved ${Math.abs(move).toFixed(1)} pts toward ${esc(move<0?g.home:g.away)}</div>`:''}
+  return `<div class="card"><div class="title">${esc(g.away)} at ${esc(g.home)}</div><small>${day(g.start)}</small>
+  <div class="stats"><div><span>Home spread</span><b>${sign(now.spread)}</b><span>first saved ${sign(open&&open.spread)}</span></div>
+  <div><span>${cfg.model} home margin</span><b>${sign(margin)}</b><span>market ${sign(now.spread==null?null:-now.spread)}</span></div>
+  <div><span>Total</span><b>${now.total??'–'}</b></div></div>
+  <small>Home win: market no-vig ${pct(now.prob)} · ${cfg.model} ${pct(g.fpi&&g.fpi.prob)}</small>
+  ${gap!=null&&Math.abs(gap)>=cfg.gap?`<div class="flag">${cfg.model} likes ${esc(gap>0?g.home:g.away)} by ${Math.abs(gap).toFixed(1)} pts vs market. Check injuries.</div>`:''}
+  ${move!=null&&Math.abs(move)>=cfg.move?`<div class="flag">Line moved ${Math.abs(move).toFixed(1)} pts toward ${esc(move<0?g.home:g.away)}</div>`:''}
   ${chart(snaps)}<details><summary>Compare books</summary><div class="scroll">${tabs}</div></details></div>`;
 }
 function renderBets(){
   let sum=0,n=0,profit=0;
   $('bets').innerHTML=bets.map((b,i)=>{
-    const h=data.history[b.id], started=h&&new Date(h.start)<new Date();
+    const h=data[b.sport||'nfl']?.history[b.id], started=h&&new Date(h.start)<new Date();
     let clv='CLV after kickoff';
     if(started){
       const last=h.snaps.filter(s=>s.spread!=null).pop();
@@ -88,18 +105,22 @@ function renderBets(){
     }
     const win=b.price>0?b.stake*b.price/100:b.stake*100/-b.price;
     profit+=b.result==='win'?win:b.result==='loss'?-b.stake:0;
-    return `<div class="card">${esc(b.team)} ${sign(b.line)} (${sign(b.price)}) · ${b.stake}<br><small>${clv} · FPI home margin at bet ${sign(b.fpi)}</small><br>
+    return `<div class="card">${esc(b.team)} ${sign(b.line)} (${sign(b.price)}) · ${b.stake}<br><small>${clv} · model home margin at bet ${sign(b.fpi)}</small><br>
     <select data-i="${i}">${['open','win','loss','push'].map(r=>`<option ${b.result===r?'selected':''}>${r}</option>`).join('')}</select>
     <button data-del="${i}">Delete</button></div>`;
   }).join('')+(bets.length?`<p>Profit: <b>${profit.toFixed(2)}</b> · Average CLV: <b>${n?sign(sum/n):'–'}</b></p>`:'');
 }
 $('bets').onchange=e=>{bets[e.target.dataset.i].result=e.target.value;save();renderBets()};
 $('bets').onclick=e=>{const i=e.target.dataset.del;if(i!=null&&confirm('Delete this bet?')){bets.splice(i,1);save();renderBets()}};
+const find=v=>{const [sport,id]=v.split('|');return [sport,data[sport]?.games.find(x=>x.id===id)]};
+function sides(){const g=find($('g').value)[1];
+  $('side').innerHTML=g?['home','away'].map(k=>`<option value="${k}">${esc(g[k])}</option>`).join(''):''}
+$('g').onchange=sides;
 $('form').onsubmit=e=>{
   e.preventDefault();
-  const g=data.games.find(x=>x.id===$('g').value); if(!g||new Date(g.start)<new Date())return alert('That game has started');
+  const [sport,g]=find($('g').value); if(!g||new Date(g.start)<new Date())return alert('That game has started');
   const side=$('side').value;
-  bets.push({id:g.id,side,team:g[side],line:+$('line').value,price:+$('price').value,stake:+$('stake').value,
+  bets.push({sport,id:g.id,side,team:g[side],line:+$('line').value,price:+$('price').value,stake:+$('stake').value,
     fpi:g.fpi?g.fpi.margin:null,market:g.now.spread,result:'open'});
   save();renderBets();$('line').value=$('stake').value='';
 };
@@ -114,11 +135,22 @@ fetch('props.json?'+Date.now()).then(r=>r.json()).then(d=>{
     <div>${p.values.join(', ')} (avg ${p.avg.toFixed(1)})</div>
     <small>Weeks ${p.weeks.join(', ')} · Best ${p.side.toLowerCase()}: ${offer(p,p.side)}</small></div>`).join('')||'<p>No flagged props for upcoming games.</p>');
 }).catch(()=>{});
-fetch('data.json?'+Date.now()).then(r=>r.json()).then(d=>{
-  data=d;
-  $('status').innerHTML=`<small>Updated ${day(d.updated)}</small>`+d.warnings.map(w=>`<div class="flag">${esc(w)}</div>`).join('');
-  $('games').innerHTML=d.games.map(card).join('')||'<p>No upcoming games listed.</p>';
-  $('g').innerHTML=d.games.map(g=>`<option value="${esc(g.id)}">${esc(g.away)} at ${esc(g.home)}</option>`).join('');
-  renderBets();
-}).catch(()=>$('status').textContent='No data yet. Run the update workflow.');
+function show(tab){
+  if(!$('tab-'+tab))tab='nfl';
+  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!=='tab-'+tab);
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===tab));
+  history.replaceState(null,'','#'+tab);
+}
+document.querySelector('nav').onclick=e=>{if(e.target.dataset.tab)show(e.target.dataset.tab)};
+show(location.hash.slice(1));
+Promise.all(Object.entries(CFG).map(([sport,cfg])=>fetch(cfg.file+'?'+Date.now()).then(r=>r.json()).then(d=>{
+  data[sport]=d;
+  $('status-'+sport).innerHTML=`<small>Updated ${day(d.updated)}</small>`+d.warnings.map(w=>`<div class="flag">${esc(w)}</div>`).join('');
+  const upcoming=d.games.filter(g=>new Date(g.start)>new Date());
+  $('games-'+sport).innerHTML=upcoming.map(g=>card(g,sport)).join('')||'<p>No upcoming games listed.</p>';
+}).catch(()=>$('status-'+sport).textContent='No data yet. Run the update workflow.'))).then(()=>{
+  $('g').innerHTML=Object.entries(data).flatMap(([sport,d])=>d.games.filter(g=>new Date(g.start)>new Date())
+    .map(g=>`<option value="${sport}|${esc(g.id)}">${sport.toUpperCase()}: ${esc(g.away)} at ${esc(g.home)}</option>`)).join('');
+  sides();renderBets();
+});
 </script></body></html>
