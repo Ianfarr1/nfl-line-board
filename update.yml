@@ -1,0 +1,50 @@
+name: update
+on:
+  workflow_dispatch:
+    inputs:
+      props:
+        description: Also pull player props (about 3 credits per game)
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 15,23 * * *"   # lines: about 7am and 3pm Pacific (winter)
+    - cron: "47 16 * * 6"      # player props: Saturday about 9am Pacific
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python update.py
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      - name: Player props
+        if: inputs.props || github.event.schedule == '47 16 * * 6'
+        continue-on-error: true
+        run: python props.py
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      - run: cp index.html site/ && if [ -f props.json ]; then cp props.json site/; fi
+      - name: Save line history
+        run: |
+          git config user.name "line-bot"
+          git config user.email "line-bot@users.noreply.github.com"
+          git add history.json
+          if [ -f props.json ]; then git add props.json; fi
+          git diff --cached --quiet || (git commit -m "Update lines" && git push)
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
