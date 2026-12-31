@@ -6,9 +6,14 @@ on:
         description: Also pull player props (about 3 credits per game)
         type: boolean
         default: false
-  schedule:
-    - cron: "17 15,23 * * *"   # lines: about 7am and 3pm Pacific (winter)
-    - cron: "47 16 * * 6"      # player props: Saturday about 9am Pacific
+      sports:
+        description: Which lines to pull (3 credits each)
+        type: choice
+        options: [none, nfl nba, nfl, nba]
+        default: none
+      nba_team:
+        description: "NBA props for this team's next game, e.g. Celtics (3 credits)"
+        type: string
 permissions:
   contents: write
   pages: write
@@ -29,19 +34,29 @@ jobs:
       - run: python update.py
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          SPORTS: ${{ inputs.sports }}
+      - name: Last 5 trends
+        run: python trends.py
       - name: Player props
-        if: inputs.props || github.event.schedule == '47 16 * * 6'
+        if: inputs.props
         continue-on-error: true
         run: python props.py
         env:
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
-      - run: cp index.html site/ && if [ -f props.json ]; then cp props.json site/; fi
+      - name: NBA props
+        if: inputs.nba_team != ''
+        run: python nba_props.py
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          NBA_TEAM: ${{ inputs.nba_team }}
+      - run: |
+          mkdir -p site && cp index.html site/
+          for f in data.json nba.json props.json nba_props.json trends.json; do if [ -f $f ]; then cp $f site/; fi; done
       - name: Save line history
         run: |
           git config user.name "line-bot"
           git config user.email "line-bot@users.noreply.github.com"
-          git add history.json
-          if [ -f props.json ]; then git add props.json; fi
+          for f in history.json nba_history.json data.json nba.json props.json nba_props.json trends.json; do if [ -f $f ]; then git add $f; fi; done
           git diff --cached --quiet || (git commit -m "Update lines" && git push)
       - uses: actions/upload-pages-artifact@v3
         with:
