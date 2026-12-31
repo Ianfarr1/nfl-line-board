@@ -1,4 +1,4 @@
-"""Last-5-game trends from free stats. Uses no odds and no API credits."""
+"""Last-10-game trends from free stats. Uses no odds and no API credits."""
 import csv, io, json, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -45,7 +45,7 @@ def nfl_games(games, season, today):
                 (away, home, as_, hs, spread, "at")):
             teams.setdefault(team, []).append({"date": g["gameday"][5:], "opp": f"{at} {opp}",
                 "pf": pf, "pa": pa, "spread": line, "total": total})
-    return {t: v[-5:] for t, v in teams.items()}, upcoming
+    return {t: v[-10:] for t, v in teams.items()}, upcoming
 
 def nba_games(box):
     teams, seen = {}, set()
@@ -57,7 +57,7 @@ def nba_games(box):
         teams.setdefault(r["team_display_name"], []).append({"date": r["game_date"][5:],
             "opp": ("vs " if r["home_away"] == "home" else "at ") + r["opponent_team_display_name"],
             "pf": num(r["team_score"]), "pa": num(r["opponent_team_score"])})
-    return {t: v[-5:] for t, v in teams.items()}
+    return {t: v[-10:] for t, v in teams.items()}
 
 def nba_upcoming(today):
     out = []
@@ -78,7 +78,7 @@ def nba_upcoming(today):
     return out
 
 def players(table, name, pid, team, order, markets):
-    """team -> players with at least 5 games, one row per stat market."""
+    """team -> players with at least 5 games (up to the last 10 shown), one row per stat market."""
     logs = {}
     for r in sorted(table, key=order):
         logs.setdefault(r[pid], []).append(r)
@@ -87,12 +87,12 @@ def players(table, name, pid, team, order, markets):
         latest[team(r)] = max(latest.get(team(r), order(r)), order(r))
     out = {}
     for games in logs.values():
-        last, t = games[-5:], team(games[-1])
+        last, t = games[-10:], team(games[-1])
         if len(last) < 5:
             continue
         for column, label, minimum in markets:
             values = [num(g[column]) or 0 for g in last]
-            avg = sum(values) / 5
+            avg = sum(values) / len(values)
             if avg < minimum:
                 continue
             season = sum(num(g[column]) or 0 for g in games) / len(games)

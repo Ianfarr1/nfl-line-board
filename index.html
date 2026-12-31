@@ -78,14 +78,14 @@ function teamCard(name){
 // A line saved from an earlier odds pull, if that game has not started.
 function savedProp(p){
   const s=saved.find(x=>x.player===p.name&&x.market===p.market&&new Date(x.start)>new Date());
-  return s?`<div><small>Saved line ${s.line}: ${s.side.toLowerCase()} in ${s.hits} of 5</small></div>`:'';
+  return s?`<div><small>Saved line ${s.line}: over in ${p.values.filter(v=>v>s.line).length}, under in ${p.values.filter(v=>v<s.line).length} of ${p.values.length}</small></div>`:'';
 }
 function propCard(name){
   const list=data[sport].players[name]||[];
   return `<div class="card"><div class="title">${esc(name)}</div>${list.map(p=>{
     const diff=p.avg-p.season, trend=Math.abs(diff)<p.season*.1?'Steady':diff>0?'▲ Up':'▼ Down';
     return `<div style="border-top:1px solid var(--line);padding:8px 0"><b>${esc(p.name)}</b> · ${p.market}
-    <div>${p.values.join(', ')}</div><small>Last 5 avg ${p.avg} · season ${p.season} · ${trend}</small>${savedProp(p)}</div>`}).join('')||'<small>No players with 5 games.</small>'}</div>`;
+    <div>${p.values.join(', ')}</div><small>Last ${p.values.length} avg ${p.avg} · season ${p.season} · ${trend}</small>${savedProp(p)}</div>`}).join('')||'<small>No players with 5 games.</small>'}</div>`;
 }
 function fillTeams(){
   const d=data[sport];
