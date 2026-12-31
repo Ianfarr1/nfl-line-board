@@ -25,132 +25,144 @@ small,.stats span{color:var(--mute);font-size:12px}.scroll{overflow-x:auto}
 input,select,button{font:inherit;padding:9px 12px;margin:3px 0;max-width:100%;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
 summary{cursor:pointer;color:var(--accent);font-weight:600;margin-top:6px}
 svg{width:100%;height:40px;color:var(--accent)}
+.run{width:100%;background:var(--accent);color:var(--bg);font-weight:700;border:0}.run:disabled{opacity:.6}
+.sub button{background:transparent;border:1px solid var(--line)}
+.sub button[aria-selected=true]{background:var(--accent);color:var(--bg)}
+.sub{display:flex;gap:6px}.sub button{flex:1}
+select{width:100%}
+td{white-space:nowrap}td:first-child{white-space:normal}td,th{padding-left:6px}
 </style></head><body>
 <h1>Line Board</h1>
-<nav role="tablist"><button data-tab="nfl">NFL</button><button data-tab="nba">NBA</button><button data-tab="props">Props</button><button data-tab="bets">Bets</button></nav>
-<section id="tab-nfl"><div id="status-nfl">Loading…</div><div id="games-nfl"></div></section>
-<section id="tab-nba" hidden><div id="status-nba">Loading…</div><div id="games-nba"></div></section>
-<section id="tab-props" hidden><h3>NFL player props: last 5 games</h3><div id="props"><small>No prop data yet. Props pull on Saturdays.</small></div></section>
-<section id="tab-bets" hidden><h3>Log a spread bet</h3><small>Saved only in this browser. Export to back it up.</small>
+<nav id="main"><button data-v="nfl">NFL</button><button data-v="nba">NBA</button><button data-v="bets">Bets</button></nav>
+<div id="trendview">
+<div class="sub" id="sub"><button data-v="games">Spreads &amp; totals</button><button data-v="props">Props</button></div>
+<button class="run" id="run">Update trends (free)</button><div id="msg" role="status"></div>
+<small id="updated"></small>
+<select id="team" aria-label="Team"></select>
+<div id="list">Loading…</div>
+</div>
+<section id="betview" hidden><h3>Log a spread bet</h3><small>Saved only in this browser. Export to back it up.</small>
 <form id="form">
-<select id="g" required></select><br>
-<select id="side"></select>
+<input id="pick" placeholder="Team" required>
 <input id="line" type="number" step="0.5" placeholder="Your line, e.g. -3" required>
-<input id="price" type="number" placeholder="Price" value="-110" required>
+<input id="price" type="number" value="-110" required>
 <input id="stake" type="number" step="any" placeholder="Stake" required>
 <button>Log bet</button></form>
 <div id="bets"></div><button id="export">Export bets</button></section>
 <script>
-const CFG={nfl:{file:'data.json',gap:2.5,move:1.5,model:'FPI'},nba:{file:'nba.json',gap:3,move:2,model:'BPI'}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sign=n=>n==null?'–':(n>0?'+':'')+Math.round(n*10)/10;
-const pct=p=>p==null?'–':(p*100).toFixed(1)+'%';
-const day=s=>new Date(s).toLocaleString([], {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-const data={}; let bets=[];
+const avg=a=>(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1);
+let data=null, saved=[], sport='nfl', view='games';
+
+function record(results,a,b){
+  const n=k=>results.filter(x=>x===k).length, push=n('P');
+  return `${n(a)}-${n(b)}${push?'-'+push:''}`;
+}
+const vs=(v,hi,lo)=>v>0?hi:v<0?lo:'P';
+function teamCard(name){
+  const games=data[sport].teams[name];
+  if(!games)return `<div class="card"><b>${esc(name)}</b><br><small>No recent games found.</small></div>`;
+  const nfl=sport==='nfl';
+  const ats=games.map(g=>g.spread==null?null:vs(g.pf-g.pa+g.spread,'W','L'));
+  const ou=games.map(g=>g.total==null?null:vs(g.pf+g.pa-g.total,'O','U'));
+  const head=nfl
+    ?`<div class="flag">Last ${games.length}: ${record(ats,'W','L')} against the spread · Over/under ${record(ou,'O','U')}</div>`
+    :`<div class="flag">Last ${games.length}: ${record(games.map(g=>vs(g.pf-g.pa,'W','L')),'W','L')} · avg margin ${sign(+avg(games.map(g=>g.pf-g.pa)))} · avg total ${avg(games.map(g=>g.pf+g.pa))}</div>`;
+  const body=games.map((g,i)=>`<tr><td>${esc(g.date)} ${esc(g.opp)}</td><td>${g.pf}-${g.pa}</td>${nfl
+    ?`<td>${sign(g.spread)} ${ats[i]??''}</td><td>${g.total??'–'} ${ou[i]??''}</td>`
+    :`<td>${sign(g.pf-g.pa)}</td><td>${g.pf+g.pa}</td>`}</tr>`).join('');
+  return `<div class="card"><div class="title">${esc(name)}</div>${head}<div class="scroll"><table><tr><th>Game</th><th>Score</th><th>${nfl?'Spread':'Margin'}</th><th>Total</th></tr>${body}</table></div></div>`;
+}
+// A line saved from an earlier odds pull, if that game has not started.
+function savedProp(p){
+  const s=saved.find(x=>x.player===p.name&&x.market===p.market&&new Date(x.start)>new Date());
+  return s?`<div><small>Saved line ${s.line}: ${s.side.toLowerCase()} in ${s.hits} of 5</small></div>`:'';
+}
+function propCard(name){
+  const list=data[sport].players[name]||[];
+  return `<div class="card"><div class="title">${esc(name)}</div>${list.map(p=>{
+    const diff=p.avg-p.season, trend=Math.abs(diff)<p.season*.1?'Steady':diff>0?'▲ Up':'▼ Down';
+    return `<div style="border-top:1px solid var(--line);padding:8px 0"><b>${esc(p.name)}</b> · ${p.market}
+    <div>${p.values.join(', ')}</div><small>Last 5 avg ${p.avg} · season ${p.season} · ${trend}</small>${savedProp(p)}</div>`}).join('')||'<small>No players with 5 games.</small>'}</div>`;
+}
+function fillTeams(){
+  const d=data[sport];
+  $('team').innerHTML=(d.upcoming.length?'<option value="">Upcoming games</option>':'')+
+    Object.keys(d.teams).sort().map(t=>`<option>${esc(t)}</option>`).join('');
+}
+function render(){
+  if(!data)return;
+  const pick=$('team').value, draw=view==='games'?teamCard:propCard;
+  $('list').innerHTML=pick?draw(pick):data[sport].upcoming.map(g=>
+    `<h3>${esc(g.away)} at ${esc(g.home)}<br><small>${esc(g.date)}</small></h3>${draw(g.away)}${draw(g.home)}`).join('');
+}
+function mark(id,v){$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v))}
+function show(tab){
+  const bets=tab==='bets'; $('betview').hidden=!bets; $('trendview').hidden=bets; mark('main',tab);
+  mark('sub',view);
+  if(!bets&&tab!==sport){sport=tab; if(data)fillTeams()}
+  render();
+}
+$('main').onclick=e=>{if(e.target.dataset.v)show(e.target.dataset.v)};
+$('sub').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;mark('sub',view);render()}};
+$('team').onchange=render;
+
+let bets=[];
 try{bets=JSON.parse(localStorage.getItem('bets'))||[]}catch(e){}
 const save=()=>{try{localStorage.setItem('bets',JSON.stringify(bets))}catch(e){alert('Could not save')}};
-
-// Higher score is better for the bettor: number first, then payout.
-function bestScore(books,market,side){
-  const s=books.filter(b=>b[market]).map(b=>score(b[market][side],market,side));
-  return s.length?Math.max(...s):null;
-}
-function score(o,market,side){
-  const pay=o.price>0?o.price/100:100/-o.price;
-  const num=market==='ml'?0:(side==='over'?-o.point:o.point);
-  return num*1000+pay;
-}
-function cell(b,books,market,side){
-  if(!b[market])return '<td>–</td>';
-  const o=b[market][side], best=score(o,market,side)===bestScore(books,market,side);
-  const pt=market==='ml'?'':(market==='spread'?sign(o.point):o.point)+' ';
-  return `<td class="${best?'best':''}">${pt}<small>${sign(o.price)}</small></td>`;
-}
-function chart(snaps){
-  const v=snaps.map(s=>s.spread).filter(x=>x!=null);
-  if(v.length<2)return '<small>Movement appears after the second update.</small>';
-  const lo=Math.min(...v)-.5, hi=Math.max(...v)+.5;
-  const pts=v.map((y,i)=>`${i/(v.length-1)*300},${38-(y-lo)/(hi-lo)*36}`).join(' ');
-  return `<svg viewBox="0 0 300 40" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="2" points="${pts}"/></svg>`;
-}
-function card(g,sport){
-  const cfg=CFG[sport];
-  const snaps=(data[sport].history[g.id]||{snaps:[]}).snaps;
-  const open=snaps.find(s=>s.spread!=null), now=g.now;
-  const move=open&&now.spread!=null?now.spread-open.spread:null;
-  const margin=g.fpi?g.fpi.margin:null;
-  const gap=margin!=null&&now.spread!=null?margin+now.spread:null;
-  const tabs=[['Spread','spread',['away','home']],['Moneyline','ml',['away','home']],['Total','total',['over','under']]]
-    .map(([title,m,sides])=>`<table><tr><th>${title}</th>${sides.map(s=>`<th>${esc(s==='home'?g.home.split(' ').pop():s==='away'?g.away.split(' ').pop():s)}</th>`).join('')}</tr>${
-      g.books.map(b=>`<tr><td>${esc(b.book)}</td>${sides.map(s=>cell(b,g.books,m,s)).join('')}</tr>`).join('')}</table>`).join('<br>');
-  return `<div class="card"><div class="title">${esc(g.away)} at ${esc(g.home)}</div><small>${day(g.start)}</small>
-  <div class="stats"><div><span>Home spread</span><b>${sign(now.spread)}</b><span>first saved ${sign(open&&open.spread)}</span></div>
-  <div><span>${cfg.model} home margin</span><b>${sign(margin)}</b><span>market ${sign(now.spread==null?null:-now.spread)}</span></div>
-  <div><span>Total</span><b>${now.total??'–'}</b></div></div>
-  <small>Home win: market no-vig ${pct(now.prob)} · ${cfg.model} ${pct(g.fpi&&g.fpi.prob)}</small>
-  ${gap!=null&&Math.abs(gap)>=cfg.gap?`<div class="flag">${cfg.model} likes ${esc(gap>0?g.home:g.away)} by ${Math.abs(gap).toFixed(1)} pts vs market. Check injuries.</div>`:''}
-  ${move!=null&&Math.abs(move)>=cfg.move?`<div class="flag">Line moved ${Math.abs(move).toFixed(1)} pts toward ${esc(move<0?g.home:g.away)}</div>`:''}
-  ${chart(snaps)}<details><summary>Compare books</summary><div class="scroll">${tabs}</div></details></div>`;
-}
 function renderBets(){
-  let sum=0,n=0,profit=0;
+  let profit=0;
   $('bets').innerHTML=bets.map((b,i)=>{
-    const h=data[b.sport||'nfl']?.history[b.id], started=h&&new Date(h.start)<new Date();
-    let clv='CLV after kickoff';
-    if(started){
-      const last=h.snaps.filter(s=>s.spread!=null).pop();
-      if(last){const close=b.side==='home'?last.spread:-last.spread;
-        const c=b.line-close; sum+=c; n++; clv=`CLV ${sign(c)} pts (last saved ${sign(close)})`;}
-    }
     const win=b.price>0?b.stake*b.price/100:b.stake*100/-b.price;
     profit+=b.result==='win'?win:b.result==='loss'?-b.stake:0;
-    return `<div class="card">${esc(b.team)} ${sign(b.line)} (${sign(b.price)}) · ${b.stake}<br><small>${clv} · model home margin at bet ${sign(b.fpi)}</small><br>
+    return `<div class="card">${esc(b.team)} ${sign(b.line)} (${sign(b.price)}) · ${b.stake}<br>
     <select data-i="${i}">${['open','win','loss','push'].map(r=>`<option ${b.result===r?'selected':''}>${r}</option>`).join('')}</select>
     <button data-del="${i}">Delete</button></div>`;
-  }).join('')+(bets.length?`<p>Profit: <b>${profit.toFixed(2)}</b> · Average CLV: <b>${n?sign(sum/n):'–'}</b></p>`:'');
+  }).join('')+(bets.length?`<p>Profit: <b>${profit.toFixed(2)}</b></p>`:'');
 }
 $('bets').onchange=e=>{bets[e.target.dataset.i].result=e.target.value;save();renderBets()};
 $('bets').onclick=e=>{const i=e.target.dataset.del;if(i!=null&&confirm('Delete this bet?')){bets.splice(i,1);save();renderBets()}};
-const find=v=>{const [sport,id]=v.split('|');return [sport,data[sport]?.games.find(x=>x.id===id)]};
-function sides(){const g=find($('g').value)[1];
-  $('side').innerHTML=g?['home','away'].map(k=>`<option value="${k}">${esc(g[k])}</option>`).join(''):''}
-$('g').onchange=sides;
-$('form').onsubmit=e=>{
-  e.preventDefault();
-  const [sport,g]=find($('g').value); if(!g||new Date(g.start)<new Date())return alert('That game has started');
-  const side=$('side').value;
-  bets.push({sport,id:g.id,side,team:g[side],line:+$('line').value,price:+$('price').value,stake:+$('stake').value,
-    fpi:g.fpi?g.fpi.margin:null,market:g.now.spread,result:'open'});
-  save();renderBets();$('line').value=$('stake').value='';
-};
+$('form').onsubmit=e=>{e.preventDefault();
+  bets.push({team:$('pick').value,line:+$('line').value,price:+$('price').value,stake:+$('stake').value,result:'open'});
+  save();renderBets();$('pick').value=$('line').value=$('stake').value='';};
 $('export').onclick=()=>{const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(bets,null,1)],{type:'application/json'}));a.download='bets.json';a.click()};
-fetch('props.json?'+Date.now()).then(r=>r.json()).then(d=>{
-  const list=d.props.filter(p=>new Date(p.start)>new Date());
-  const offer=(p,s)=>{const o=p[s.toLowerCase()];return o?`${o.point} (${sign(o.price)}) at ${esc(o.book)}`:'–'};
-  $('props').innerHTML=`<small>Pulled ${day(d.updated)}. Lines may have changed.${d.failed?` ${d.failed} game(s) failed to load.`:''}${d.unmatched?` ${d.unmatched} prop(s) could not be matched to a player.`:''}</small>`+
-    (list.map(p=>`<div class="card"><b>${esc(p.player)}</b> · ${p.market} ${p.line}<br><small>${esc(p.game)}</small>
-    <div class="flag">${p.side} in ${p.hits} of last 5</div>
-    <div>${p.values.join(', ')} (avg ${p.avg.toFixed(1)})</div>
-    <small>Weeks ${p.weeks.join(', ')} · Best ${p.side.toLowerCase()}: ${offer(p,p.side)}</small></div>`).join('')||'<p>No flagged props for upcoming games.</p>');
-}).catch(()=>{});
-function show(tab){
-  if(!$('tab-'+tab))tab='nfl';
-  document.querySelectorAll('section').forEach(x=>x.hidden=x.id!=='tab-'+tab);
-  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x.dataset.tab===tab));
-  history.replaceState(null,'','#'+tab);
-}
-document.querySelector('nav').onclick=e=>{if(e.target.dataset.tab)show(e.target.dataset.tab)};
-show(location.hash.slice(1));
-Promise.all(Object.entries(CFG).map(([sport,cfg])=>fetch(cfg.file+'?'+Date.now()).then(r=>r.json()).then(d=>{
-  data[sport]=d;
-  $('status-'+sport).innerHTML=`<small>Updated ${day(d.updated)}</small>`+d.warnings.map(w=>`<div class="flag">${esc(w)}</div>`).join('');
-  const upcoming=d.games.filter(g=>new Date(g.start)>new Date());
-  $('games-'+sport).innerHTML=upcoming.map(g=>card(g,sport)).join('')||'<p>No upcoming games listed.</p>';
-}).catch(()=>$('status-'+sport).textContent='No data yet. Run the update workflow.'))).then(()=>{
-  $('g').innerHTML=Object.entries(data).flatMap(([sport,d])=>d.games.filter(g=>new Date(g.start)>new Date())
-    .map(g=>`<option value="${sport}|${esc(g.id)}">${sport.toUpperCase()}: ${esc(g.away)} at ${esc(g.home)}</option>`)).join('');
-  sides();renderBets();
+// The token lives only in this browser. Never put it in a file.
+const owner=location.hostname.split('.')[0], repo=location.pathname.split('/')[1];
+const getToken=()=>{try{return localStorage.getItem('ghToken')}catch(e){return null}};
+const setToken=t=>{try{t?localStorage.setItem('ghToken',t):localStorage.removeItem('ghToken')}catch(e){}};
+const load=f=>fetch(f+'?'+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null);
+$('run').onclick=async()=>{
+  const button=$('run'), msg=$('msg');
+  let token=getToken();
+  if(!token){token=(prompt('Paste your GitHub token (one time on this device)')||'').trim(); if(!token)return;}
+  button.disabled=true; msg.textContent='Starting…';
+  const before=data?.updated;
+  try{
+    const r=await fetch(`https://api.github.com/repos/${owner}/${repo}/actions/workflows/update.yml/dispatches`,{
+      method:'POST',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},
+      body:JSON.stringify({ref:'main',inputs:{sports:'none'}})});
+    if(!r.ok){
+      if([401,403,404].includes(r.status))setToken(null);
+      throw new Error(`GitHub said ${r.status}. Check the token and that update.yml is current.`);
+    }
+    setToken(token); msg.textContent='Running. This page reloads when it finishes, usually in a few minutes.';
+    for(let i=0;i<24;i++){
+      await new Promise(done=>setTimeout(done,15000));
+      const d=await load('trends.json');
+      if(d&&d.updated!==before)return location.reload();
+    }
+    msg.textContent='Nothing new yet. Check the Actions tab on GitHub for a red run.';
+  }catch(e){msg.textContent=e.message}
+  button.disabled=false;
+};
+Promise.all(['trends.json','props.json','nba_props.json'].map(load)).then(([t,a,b])=>{
+  saved=[...(a?.props||[]),...(b?.props||[])];
+  if(!t){$('list').textContent='No trends yet. Tap Update trends or run the workflow.';return}
+  data=t; $('updated').textContent='Stats updated '+new Date(t.updated).toLocaleString();
+  fillTeams(); render();
 });
+renderBets(); mark('main','nfl'); mark('sub','games');
 </script></body></html>

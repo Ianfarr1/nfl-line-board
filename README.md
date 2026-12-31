@@ -9,10 +9,14 @@
 7. Actions tab > update > Run workflow. When it turns green, the run shows your page address. Add it to your phone's home screen.
 
 ## Good to know
-- NFL lines update each morning and NBA lines around noon Pacific (3 credits each). Props pull Saturdays. In a month with many NFL games that can reach about 450 of the 500 free credits, so use manual runs sparingly (6 credits for both sports).
-- Props are flagged when 4 or 5 of a player's last 5 games landed on one side of the median line. Stats come from nflverse. Games a player missed are skipped. Thursday and Friday games are not covered by the Saturday pull.
+- Nothing updates on its own. Go to Actions > update > Run workflow. Both sports cost 6 credits, one sport 3, NFL props about 3 per game, NBA props 3.
+- Props are flagged when 4 or 5 of a player's last 5 games landed on one side of the median line. Stats come from nflverse. Games a player missed are skipped.
 - The "closing line" is the last saved one, which can be hours before kickoff.
 - Flags appear on the page. There are no push notifications.
 - The page and line history are public. Your bet log stays in your browser. Never put the API key in a file.
 - ESPN's feed is unofficial and can change. If FPI disappears, the page says so.
-- GitHub may pause schedules after long inactivity (offseason). Re-enable under Actions.
+- Line movement and closing line value only reflect the times you ran it. Run it shortly before games you bet.
+- NBA props are manual only, to protect your free credits. Actions > update > Run workflow, set lines to `none`, and type a team name. Each pull is 3 credits for that team's next game. Upload `nba_props.py` alongside `props.py`.
+
+## Trends (no odds, free)
+Upload `trends.py`. The site now shows last-5 trends. The Update trends button, or a run with lines set to `none`, uses no API credits. NFL spread and total records use nflverse's historical lines. NBA shows results only.

@@ -73,11 +73,12 @@ def team(name):
 def add_fpi(games, espn):
     if not games:
         return []
-    first = min(when(g["start"]) for g in games) - timedelta(days=1)
-    last = max(when(g["start"]) for g in games) + timedelta(days=1)
-    q = urllib.parse.urlencode({"dates": f"{first:%Y%m%d}-{last:%Y%m%d}", "limit": 200})
+    # One request per US game date; ESPN rejected the date-range form.
+    dates = sorted({f'{when(g["start"]) - timedelta(hours=5):%Y%m%d}' for g in games})
+    events = []
     try:
-        events = get(f"{SCOREBOARD.format(espn)}?{q}")["events"]
+        for d in dates:
+            events += get(f"{SCOREBOARD.format(espn)}?dates={d}")["events"]
     except Exception as e:
         return [f"ESPN schedule unavailable: {e}"]
     lookup = {}
@@ -126,7 +127,8 @@ def run(sport, key):
 def main():
     key = os.environ["ODDS_API_KEY"]
     for sport in os.environ.get("SPORTS", "nfl nba").split():
-        run(sport, key)
+        if sport in SPORTS:
+            run(sport, key)
 
 if __name__ == "__main__":
     main()
